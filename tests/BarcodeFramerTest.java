@@ -15,6 +15,14 @@ public class BarcodeFramerTest {
         send(p, "x".repeat(8193) + "\rOK\r");
         if (!got.equals(Arrays.asList("001234","ABC","Z","без CR","OK")))
             throw new AssertionError(got);
+        got.clear();
+        p=new BarcodeFramer(got::add,true);
+        send(p,"a\tb\r\n");
+        if (!got.equals(Arrays.asList("a","b"))) throw new AssertionError(got);
+        got.clear();
+        p=new BarcodeFramer(got::add);
+        send(p,"a\tb\r");
+        if (!got.equals(Arrays.asList("a\tb"))) throw new AssertionError(got);
         System.out.println("Barcode framing: OK");
     }
 }

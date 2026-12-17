@@ -69,14 +69,21 @@ public final class ScannerKeyboard extends InputMethodService {
         rebuild();
         return panel;
     }
+    @Override public void onStartInputView(EditorInfo info, boolean restarting) {
+        super.onStartInputView(info, restarting);
+        if (panel != null) rebuild();
+    }
     private void rebuild() {
         panel.removeAllViews();
         TextView header = new TextView(this);
-        header.setText("Voyager Bridge  •  Bluetooth SPP");
+        header.setText(LocaleSupport.text(this,R.string.keyboard_header));
         header.setGravity(Gravity.CENTER);
         header.setTextColor(Color.rgb(30,41,59));
         panel.addView(header);
-        for (String line : new String[]{"1234567890","qwertyuiop","asdfghjkl","zxcvbnm"}) {
+        boolean czech = "cs".equals(LocaleSupport.localized(this).getResources().getConfiguration().getLocales().get(0).getLanguage());
+        String[] rows = czech ? new String[]{"1234567890","ěščřžýáíéúů","qwertzuiop","asdfghjkl","yxcvbnm"} :
+                new String[]{"1234567890","qwertyuiop","asdfghjkl","zxcvbnm"};
+        for (String line : rows) {
             LinearLayout row = row();
             for (char c : line.toCharArray()) {
                 String value = String.valueOf(caps ? Character.toUpperCase(c) : c);
@@ -87,14 +94,14 @@ public final class ScannerKeyboard extends InputMethodService {
         button(row, "⇧", 1, () -> { caps = !caps; rebuild(); });
         button(row, "-", 1, () -> type("-"));
         button(row, ".", 1, () -> type("."));
-        button(row, "Space", 3, () -> type(" "));
+        button(row, LocaleSupport.text(this,R.string.space), 3, () -> type(" "));
         button(row, "⌫", 1, () -> key(getCurrentInputConnection(),KeyEvent.KEYCODE_DEL));
         button(row, "↵", 1, () -> enter(getCurrentInputConnection()));
         LinearLayout controls = row();
         button(controls, "TAB", 1, () -> key(getCurrentInputConnection(), KeyEvent.KEYCODE_TAB));
-        button(controls, "Клавиатури", 2, () ->
+        button(controls, LocaleSupport.text(this,R.string.keyboards), 2, () ->
                 ((InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE)).showInputMethodPicker());
-        button(controls, "Скрий", 1, () -> requestHideSelf(0));
+        button(controls, LocaleSupport.text(this,R.string.hide), 1, () -> requestHideSelf(0));
     }
     private void type(String s) {
         InputConnection ic = getCurrentInputConnection();

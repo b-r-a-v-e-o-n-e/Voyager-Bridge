@@ -4,6 +4,7 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.bluetooth.*;
+import android.bluetooth.le.*;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -18,14 +19,24 @@ import java.util.*;
 public final class MainActivity extends Activity {
     private SharedPreferences prefs;
     private LinearLayout layout;
-    private Spinner devices;
+    private Spinner devices, modes;
+    private EditText manual, sppUuid, bleService, bleChar;
+    private LinearLayout sppOptions, bleOptions;
     private TextView status, keyboardStatus;
     private final ArrayList<BluetoothDevice> paired = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private static final int REQUEST_PERMISSIONS = 42;
+    private static final int REQUEST_PERMISSIONS = 42, REQUEST_SCAN = 43;
+    private BluetoothLeScanner bleScanner;
+    private ScanCallback scanCallback;
+    private final Map<String,String> found = new LinkedHashMap<>();
+    private final Runnable scanTimeout = () -> finishBleScan(true);
     private final Runnable ticker = new Runnable() {
         @Override public void run() { refreshStatus(); handler.postDelayed(this, 750); }
     };
+
+    @Override protected void attachBaseContext(Context base) {
+        super.attachBaseContext(LocaleSupport.localized(base));
+    }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -48,58 +59,98 @@ public final class MainActivity extends Activity {
 
         TextView title = label("Voyager Bridge", 28, true);
         title.setTextColor(Color.rgb(15,23,42));
-        label("Honeywell 1202g  ·  Bluetooth Classic / SPP", 14, false);
-        section("1. Bluetooth скенер");
-        status = label("Спрян", 16, true);
+        label(getString(R.string.subtitle), 14, false);
+        button("English / Čeština", this::chooseLanguage);
+        section(getString(R.string.scanner_section));
+        status = label(getString(R.string.stopped), 16, true);
         devices = new Spinner(this);
         layout.addView(devices, new LinearLayout.LayoutParams(-1, dp(52)));
-        button("Обнови сдвоените устройства", this::requestAndLoad);
-        button("Bluetooth настройки", () -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
+        button(getString(R.string.refresh), this::requestAndLoad);
+        button(getString(R.string.bt_settings), () -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
+        label(getString(R.string.transport), 14, true);
+        modes = new Spinner(this);
+        ArrayAdapter<String> modeAdapter = new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,
+                new String[]{getString(R.string.spp),getString(R.string.ble)});
+        modeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        modes.setAdapter(modeAdapter);
+        layout.addView(modes,new LinearLayout.LayoutParams(-1, dp(52)));
+        sppOptions = new LinearLayout(this);
+        sppOptions.setOrientation(LinearLayout.VERTICAL);
+        layout.addView(sppOptions);
+        sppUuid = option(sppOptions,R.string.uuid_spp,"spp_uuid");
+        bleOptions = new LinearLayout(this);
+        bleOptions.setOrientation(LinearLayout.VERTICAL);
+        layout.addView(bleOptions);
+        manual = option(bleOptions,R.string.manual_address,"manual_address");
+        bleOptions.addView(makeButton(getString(R.string.ble_scan),this::scanBle));
+        TextView addressHint = new TextView(this);
+        addressHint.setText(R.string.ble_scan_help);
+        bleOptions.addView(addressHint);
+        bleService = option(bleOptions,R.string.uuid_ble_service,"ble_service");
+        bleChar = option(bleOptions,R.string.uuid_ble_char,"ble_char");
+        TextView hint = new TextView(this);
+        hint.setText(R.string.ble_help);
+        bleOptions.addView(hint);
+        boolean savedBle = "BLE".equals(prefs.getString("mode","SPP"));
+        modes.setSelection(savedBle ? 1:0);
+        sppOptions.setVisibility(savedBle?View.GONE:View.VISIBLE);
+        bleOptions.setVisibility(savedBle?View.VISIBLE:View.GONE);
+        modes.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent,View view,int pos,long id) {
+                sppOptions.setVisibility(pos == 0 ? View.VISIBLE : View.GONE);
+                bleOptions.setVisibility(pos == 1 ? View.VISIBLE : View.GONE);
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        label(getString(R.string.hid_help), 13, false);
         LinearLayout connectionRow = new LinearLayout(this);
         layout.addView(connectionRow);
-        Button connect = makeButton("Свържи", this::connect);
-        Button disconnect = makeButton("Спри", () -> {
+        Button connect = makeButton(getString(R.string.connect), this::connect);
+        Button disconnect = makeButton(getString(R.string.stop), () -> {
+            prefs.edit().putBoolean("enabled",false).apply();
             stopService(new Intent(this, ScannerService.class));
             refreshStatus();
         });
         connectionRow.addView(connect,new LinearLayout.LayoutParams(0,dp(52),1));
         connectionRow.addView(disconnect,new LinearLayout.LayoutParams(0,dp(52),1));
-        toggle("Автоматично повторно свързване", "reconnect", true);
-        toggle("Разделяне при пауза 250 ms (ако няма CR/LF)", "idle", false);
-        toggle("Разреши резервна несигурна RFCOMM връзка", "insecure", false);
+        toggle(getString(R.string.autostart), "autostart", true);
+        toggle(getString(R.string.reconnect), "reconnect", true);
+        toggle(getString(R.string.tab_separator), "tab_separator", false);
+        toggle(getString(R.string.idle), "idle", false);
+        toggle(getString(R.string.insecure), "insecure", false);
 
-        section("2. Въвеждане");
+        section(getString(R.string.input_section));
         RadioGroup suffix = new RadioGroup(this);
         suffix.setOrientation(RadioGroup.HORIZONTAL);
         String[] suffixes = {"NONE","ENTER","TAB"};
-        String[] labels = {"Без", "ENTER", "TAB"};
+        String[] labels = {getString(R.string.none), "ENTER", "TAB"};
         for (int i=0;i<3;i++) {
             RadioButton radio = new RadioButton(this);
             radio.setText(labels[i]); radio.setId(100+i); suffix.addView(radio);
             if (suffixes[i].equals(prefs.getString("suffix","ENTER"))) suffix.check(100+i);
         }
-        label("След всеки баркод:", 14, false);
+        label(getString(R.string.suffix), 14, false);
         layout.addView(suffix);
         suffix.setOnCheckedChangeListener((group,id) -> {
             if (id >= 100 && id <= 102) prefs.edit().putString("suffix",suffixes[id-100]).apply();
         });
         keyboardStatus = label("", 14, false);
-        button("Активирай Voyager клавиатурата", () ->
+        button(getString(R.string.keyboard_enable), () ->
                 startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
-        button("Избери активна клавиатура", () ->
+        button(getString(R.string.keyboard_select), () ->
                 getSystemService(InputMethodManager.class).showInputMethodPicker());
 
-        section("3. Тест");
-        label("Избери Voyager като активна клавиатура, докосни полето и сканирай.",14,false);
+        section(getString(R.string.test_section));
+        label(getString(R.string.test_help),14,false);
         EditText test = new EditText(this);
-        test.setHint("Сканирай баркод тук");
+        test.setHint(getString(R.string.test_hint));
         test.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
                 android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         test.setMinLines(3);
         test.setGravity(Gravity.TOP | Gravity.START);
         layout.addView(test,new LinearLayout.LayoutParams(-1,dp(112)));
-        button("Изчисти тестовото поле", () -> test.setText(""));
-        label("Кодовете не се съхраняват. Разкачването на Serial Bluetooth Terminal е необходимо преди свързване.",13,false);
+        button(getString(R.string.clear), () -> test.setText(""));
+        label(getString(R.string.privacy),13,false);
         layout.setFocusableInTouchMode(true);
         layout.requestFocus();
         requestAndLoad();
@@ -146,7 +197,10 @@ public final class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] perms,int[] results) {
         super.onRequestPermissionsResult(code,perms,results);
-        if (code == REQUEST_PERMISSIONS) loadDevices();
+        if (code == REQUEST_PERMISSIONS) { loadDevices(); maybeAutoConnect(); }
+        if (code == REQUEST_SCAN) {
+            if (canScan()) scanBle(); else toast(R.string.ble_scan_permission);
+        }
     }
     private void loadDevices() {
         paired.clear();
@@ -165,7 +219,7 @@ public final class MainActivity extends Activity {
                 }
             } catch (SecurityException ignored) {}
         }
-        if (names.isEmpty()) names.add("Няма сдвоени устройства");
+        if (names.isEmpty()) names.add(getString(R.string.no_paired));
         ArrayAdapter<String> rows = new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,names);
         rows.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         devices.setAdapter(rows);
@@ -177,29 +231,144 @@ public final class MainActivity extends Activity {
         }
         if(chosen>=0) devices.setSelection(chosen);
     }
-    private void connect() {
-        if (!canConnect()) { requestAndLoad(); return; }
-        int pos = devices.getSelectedItemPosition();
-        if (pos<0 || pos>=paired.size()) {
-            Toast.makeText(this,"Сдвои скенера в Bluetooth настройките и обнови списъка.",Toast.LENGTH_LONG).show();
+    private boolean canScan() {
+        String permission = Build.VERSION.SDK_INT >= 31 ?
+                Manifest.permission.BLUETOOTH_SCAN : Manifest.permission.ACCESS_FINE_LOCATION;
+        return canConnect() && checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED;
+    }
+    private void scanBle() {
+        if (!canScan()) {
+            ArrayList<String> permissions=new ArrayList<>();
+            if (!canConnect()) permissions.add(Manifest.permission.BLUETOOTH_CONNECT);
+            if (Build.VERSION.SDK_INT >= 31) permissions.add(Manifest.permission.BLUETOOTH_SCAN);
+            else { permissions.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+                permissions.add(Manifest.permission.ACCESS_FINE_LOCATION); }
+            requestPermissions(permissions.toArray(new String[0]),REQUEST_SCAN);
             return;
         }
-        prefs.edit().putString("address",paired.get(pos).getAddress()).apply();
+        finishBleScan(false);
+        BluetoothManager manager=getSystemService(BluetoothManager.class);
+        BluetoothAdapter adapter=manager==null?null:manager.getAdapter();
+        if (adapter==null || !adapter.isEnabled()) { toast(R.string.bt_off); return; }
+        bleScanner=adapter.getBluetoothLeScanner();
+        if (bleScanner==null) { toast(R.string.ble_empty); return; }
+        found.clear();
+        scanCallback=new ScanCallback() {
+            @Override public void onScanResult(int type,ScanResult result) {
+                runOnUiThread(() -> {
+                    if (scanCallback!=this) return;
+                    BluetoothDevice d=result.getDevice();
+                    String name=result.getScanRecord()==null?null:result.getScanRecord().getDeviceName();
+                    if (name==null) name=d.getName();
+                    String address=d.getAddress();
+                    found.put(address,(name==null?"Bluetooth LE":name)+" ("+address+")");
+                });
+            }
+            @Override public void onScanFailed(int code) {
+                runOnUiThread(() -> {
+                    if(scanCallback!=this) return;
+                    finishBleScan(false);
+                    Toast.makeText(MainActivity.this,getString(R.string.ble_scan_error,code),Toast.LENGTH_LONG).show();
+                });
+            }
+        };
+        try {
+            bleScanner.startScan(scanCallback);
+            toast(R.string.ble_scanning);
+            handler.postDelayed(scanTimeout,10000);
+        } catch (RuntimeException e) {
+            finishBleScan(false);
+            toast(R.string.ble_empty);
+        }
+    }
+    private void finishBleScan(boolean show) {
+        handler.removeCallbacks(scanTimeout);
+        ScanCallback callback=scanCallback;
+        scanCallback=null;
+        if (bleScanner!=null && callback!=null) {
+            try { bleScanner.stopScan(callback); } catch (RuntimeException ignored) {}
+        }
+        bleScanner=null;
+        if (!show || isFinishing() || isDestroyed()) return;
+        if (found.isEmpty()) { toast(R.string.ble_empty); return; }
+        String[] addresses=found.keySet().toArray(new String[0]);
+        String[] names=found.values().toArray(new String[0]);
+        new android.app.AlertDialog.Builder(this).setTitle(R.string.ble_results)
+            .setItems(names,(dialog,pos)->manual.setText(addresses[pos]))
+            .setNegativeButton(android.R.string.cancel,null).show();
+    }
+    private void chooseLanguage() {
+        String[] keys = {"system","en","cs"};
+        String[] names = {getString(R.string.language_system),"English","Čeština"};
+        String value = prefs.getString("language","system");
+        int selected = Arrays.asList(keys).indexOf(value);
+        new android.app.AlertDialog.Builder(this).setTitle(R.string.language)
+                .setSingleChoiceItems(names,selected,(dialog,i) -> {
+                    prefs.edit().putString("language",keys[i]).apply();
+                    dialog.dismiss();
+                    recreate();
+                }).setNegativeButton(android.R.string.cancel,null).show();
+    }
+    private EditText option(LinearLayout parent, int label, String key) {
+        TextView caption = new TextView(this);
+        caption.setText(label);
+        parent.addView(caption);
+        EditText edit = new EditText(this);
+        edit.setSingleLine(true);
+        edit.setText(prefs.getString(key,""));
+        edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        parent.addView(edit,new LinearLayout.LayoutParams(-1,-2));
+        return edit;
+    }
+    private void toast(int id) { Toast.makeText(this,id,Toast.LENGTH_LONG).show(); }
+    private void connect() {
+        if (!canConnect()) { requestAndLoad(); return; }
+        boolean ble = modes.getSelectedItemPosition() == 1;
+        String manualMac = manual.getText().toString().trim().toUpperCase(Locale.ROOT);
+        int pos = devices.getSelectedItemPosition();
+        String address;
+        if (ble && !manualMac.isEmpty()) {
+            if (!BluetoothAdapter.checkBluetoothAddress(manualMac)) { toast(R.string.invalid_mac); return; }
+            address = manualMac;
+        } else if (pos >= 0 && pos < paired.size()) address = paired.get(pos).getAddress();
+        else { toast(R.string.pair_first); return; }
+        String spp = sppUuid.getText().toString().trim();
+        String service = bleService.getText().toString().trim();
+        String characteristic = bleChar.getText().toString().trim();
+        try {
+            if (!ble && !spp.isEmpty()) ProfileUuid.parse(spp);
+            if (ble) {
+                if (service.isEmpty() != characteristic.isEmpty()) throw new IllegalArgumentException();
+                if (!service.isEmpty()) { ProfileUuid.parse(service); ProfileUuid.parse(characteristic); }
+            }
+        } catch (IllegalArgumentException ex) { toast(R.string.invalid_uuid); return; }
+        prefs.edit().putString("address",address).putBoolean("enabled",true)
+                .putString("mode",ble?"BLE":"SPP").putString("manual_address",manualMac)
+                .putString("spp_uuid",spp).putString("ble_service",service).putString("ble_char",characteristic)
+                .apply();
+        startScanner();
+    }
+    private void maybeAutoConnect() {
+        if (canConnect() && prefs.getBoolean("autostart",true) && prefs.getBoolean("enabled",true)
+                && !prefs.getString("address","").isEmpty() && !ScannerService.running) startScanner();
+    }
+    private void startScanner() {
         try {
             startForegroundService(new Intent(this,ScannerService.class).setAction(ScannerService.START));
         } catch (RuntimeException e) {
-            Toast.makeText(this,"Услугата не стартира: "+e.getClass().getSimpleName(),Toast.LENGTH_LONG).show();
+            Toast.makeText(this,getString(R.string.service_error,e.getClass().getSimpleName()),Toast.LENGTH_LONG).show();
         }
     }
     private void refreshStatus() {
-        status.setText(ScannerService.status+"\nПолучени: "+ScannerService.received.get()+
-                "  ·  Въведени: "+ScannerService.inserted.get());
+        status.setText(ScannerService.statusText(this)+"\n"+getString(R.string.stats,
+                ScannerService.received.get(),ScannerService.inserted.get()));
         String current = Settings.Secure.getString(getContentResolver(),Settings.Secure.DEFAULT_INPUT_METHOD);
         keyboardStatus.setText(current != null && current.startsWith(getPackageName()+"/")
-                ? "Voyager клавиатурата е активна" : "Voyager клавиатурата не е активна");
+                ? getString(R.string.ime_active) : getString(R.string.ime_inactive));
     }
     @Override protected void onResume() {
-        super.onResume(); loadDevices(); handler.removeCallbacks(ticker); handler.post(ticker);
+        super.onResume(); loadDevices(); maybeAutoConnect(); handler.removeCallbacks(ticker); handler.post(ticker);
     }
-    @Override protected void onPause() { handler.removeCallbacks(ticker); super.onPause(); }
+    @Override protected void onPause() { finishBleScan(false); handler.removeCallbacks(ticker); super.onPause(); }
 }

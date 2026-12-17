@@ -15,7 +15,15 @@ public final class ScannerService extends Service {
     static final String PREFS = "bridge", START = "bg.voyager.START", STOP = "bg.voyager.STOP";
     static final String CHANNEL = "scanner_connection";
     static final UUID SPP = UUID.fromString("00001101-0000-1000-8000-00805f9b34fb");
-    static volatile String status = "Спрян";
+    private static final class Status {
+        final int id; final Object[] args;
+        Status(int id,Object... args) { this.id=id; this.args=args; }
+    }
+    private static volatile Status status = new Status(R.string.stopped);
+    static String statusText(Context context) {
+        Status s = status;
+        return LocaleSupport.text(context,s.id,s.args);
+    }
     static volatile boolean running = false;
     static final AtomicInteger received = new AtomicInteger(), inserted = new AtomicInteger();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -27,11 +35,19 @@ public final class ScannerService extends Service {
         super.onCreate();
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         notifications = getSystemService(NotificationManager.class);
-        NotificationChannel channel = new NotificationChannel(CHANNEL, "Bluetooth скенер",
+        NotificationChannel channel = new NotificationChannel(CHANNEL, LocaleSupport.text(this,R.string.channel),
                 NotificationManager.IMPORTANCE_LOW);
         notifications.createNotificationChannel(channel);
+        prefs.registerOnSharedPreferenceChangeListener(languageListener);
     }
-
+    private final SharedPreferences.OnSharedPreferenceChangeListener languageListener = (p,key) -> {
+        if ("language".equals(key) && running) {
+            NotificationChannel channel = new NotificationChannel(CHANNEL,LocaleSupport.text(this,R.string.channel),
+                    NotificationManager.IMPORTANCE_LOW);
+            notifications.createNotificationChannel(channel);
+            notifications.notify(23,notification(statusText(this)));
+        }
+    };
     private Notification notification(String s) {
         PendingIntent open = PendingIntent.getActivity(this, 1, new Intent(this, MainActivity.class),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -42,26 +58,26 @@ public final class ScannerService extends Service {
                 .setSmallIcon(android.R.drawable.ic_menu_search)
                 .setContentTitle("Voyager Bridge").setContentText(s).setContentIntent(open)
                 .setOngoing(true).setOnlyAlertOnce(true)
-                .addAction(new Notification.Action.Builder(null, "Спри", stop).build()).build();
+                .addAction(new Notification.Action.Builder(null, LocaleSupport.text(this,R.string.stop), stop).build()).build();
     }
-
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && STOP.equals(intent.getAction())) {
-            stopSelf();
-            return START_NOT_STICKY;
+            prefs.edit().putBoolean("enabled",false).apply();
+            stopSelf(); return START_NOT_STICKY;
         }
         String address = prefs.getString("address", "");
-        if (address.isEmpty() || (Build.VERSION.SDK_INT >= 31 &&
+        if (!prefs.getBoolean("enabled",true) || address.isEmpty() || (Build.VERSION.SDK_INT >= 31 &&
                 checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT)
                     != android.content.pm.PackageManager.PERMISSION_GRANTED)) {
             stopSelf(); return START_NOT_STICKY;
         }
         try {
+            status = new Status(R.string.connecting);
             if (Build.VERSION.SDK_INT >= 29)
-                startForeground(23, notification("Свързване…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
-            else startForeground(23, notification("Свързване…"));
+                startForeground(23, notification(statusText(this)), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+            else startForeground(23, notification(statusText(this)));
         } catch (RuntimeException e) {
-            status = "Не може да стартира услугата: " + e.getClass().getSimpleName();
+            status = new Status(R.string.service_error,e.getClass().getSimpleName());
             stopSelf(); return START_NOT_STICKY;
         }
         running = true;
@@ -69,19 +85,17 @@ public final class ScannerService extends Service {
         if (old != null) old.cancel();
         Session fresh = new Session(address);
         active = fresh;
-        fresh.thread = new Thread(fresh, "Voyager-SPP");
+        fresh.thread = new Thread(fresh, "Voyager-Scanner");
         fresh.thread.start();
         return START_STICKY;
     }
-
-    private void update(Session session, String value) {
+    private void update(Session session, int id,Object... args) {
         main.post(() -> {
             if (active != session || session.cancelled) return;
-            status = value;
-            notifications.notify(23, notification(value));
+            status = new Status(id,args);
+            notifications.notify(23, notification(statusText(this)));
         });
     }
-
     private void submit(Session session, String barcode) {
         main.post(() -> {
             if (active != session || session.cancelled) return;
@@ -92,20 +106,30 @@ public final class ScannerService extends Service {
     }
 
     private final class Session implements Runnable {
-        final String address;
+        final String address, mode, sppUuid, bleService, bleChar;
         volatile boolean cancelled;
         volatile BluetoothSocket socket;
+        volatile BleTransport ble;
         Thread thread;
-        Session(String address) { this.address = address; }
+        Session(String address) {
+            this.address = address;
+            mode = prefs.getString("mode","SPP");
+            sppUuid = prefs.getString("spp_uuid","");
+            bleService = prefs.getString("ble_service","");
+            bleChar = prefs.getString("ble_char","");
+        }
         void cancel() {
             cancelled = true;
             close(socket);
+            BleTransport link=ble;
+            if (link != null) link.close();
             if (thread != null) thread.interrupt();
         }
         private BluetoothSocket connect(BluetoothDevice device, boolean secure) throws IOException {
+            UUID uuid = sppUuid.isEmpty() ? SPP : ProfileUuid.parse(sppUuid);
             BluetoothSocket candidate = secure
-                    ? device.createRfcommSocketToServiceRecord(SPP)
-                    : device.createInsecureRfcommSocketToServiceRecord(SPP);
+                    ? device.createRfcommSocketToServiceRecord(uuid)
+                    : device.createInsecureRfcommSocketToServiceRecord(uuid);
             socket = candidate;
             if (cancelled) { close(candidate); throw new IOException("Cancelled"); }
             try {
@@ -120,14 +144,27 @@ public final class ScannerService extends Service {
                 try {
                     BluetoothManager manager = getSystemService(BluetoothManager.class);
                     BluetoothAdapter adapter = manager == null ? null : manager.getAdapter();
-                    if (adapter == null || !adapter.isEnabled()) {
-                        update(this, "Bluetooth е изключен");
-                    } else {
+                    if (adapter == null || !adapter.isEnabled()) update(this,R.string.bt_off);
+                    else {
                         BluetoothDevice device = adapter.getRemoteDevice(address);
-                        if (device.getBondState() != BluetoothDevice.BOND_BONDED) {
-                            update(this, "Скенерът не е сдвоен");
+                        if ("BLE".equals(mode)) {
+                            update(this,R.string.connecting);
+                            BleTransport link = new BleTransport(bleService,bleChar);
+                            ble = link;
+                            if (cancelled) break;
+                            link.open(ScannerService.this,device);
+                            if (cancelled) break;
+                            update(this,R.string.connected,address);
+                            try (Framing frames = new Framing(this)) {
+                                while (!cancelled) {
+                                    byte[] buf = link.read();
+                                    frames.accept(buf,buf.length);
+                                }
+                            }
+                        } else if (device.getBondState() != BluetoothDevice.BOND_BONDED) {
+                            update(this,R.string.not_paired);
                         } else {
-                            update(this, "Свързване със скенера…");
+                            update(this,R.string.connecting);
                             BluetoothSocket connected;
                             try {
                                 connected = connect(device, true);
@@ -136,66 +173,76 @@ public final class ScannerService extends Service {
                                 connected = connect(device, false);
                             }
                             if (cancelled) { close(connected); break; }
-                            update(this, "Свързан: " + address);
-                            read(connected.getInputStream());
-                            if (!cancelled) update(this, "Връзката е прекъсната");
+                            update(this,R.string.connected,address);
+                            try (Framing frames = new Framing(this)) {
+                                byte[] buf = new byte[1024];
+                                InputStream input = connected.getInputStream();
+                                int n;
+                                while (!cancelled && (n=input.read(buf)) != -1) if (n>0) frames.accept(buf,n);
+                            }
+                            if (!cancelled) update(this,R.string.disconnected);
                         }
                     }
+                } catch (BleTransport.UnsupportedProfileException e) {
+                    update(this,R.string.ble_unsupported);
                 } catch (SecurityException e) {
-                    update(this, "Липсва Bluetooth разрешение");
+                    update(this,R.string.permission);
+                } catch (InterruptedException e) {
+                    break;
                 } catch (IOException | RuntimeException e) {
-                    update(this, "Няма връзка; нов опит след 3 сек.");
+                    update(this,prefs.getBoolean("reconnect",true)?R.string.retry:R.string.failed);
                 } finally {
                     close(socket); socket = null;
+                    BleTransport link=ble; ble=null;
+                    if (link != null) link.close();
                 }
                 if (!cancelled && !prefs.getBoolean("reconnect", true)) {
-                    main.post(() -> { if (active == this) stopSelf(); });
+                    main.post(() -> { if (active == this) {
+                        prefs.edit().putBoolean("enabled",false).apply(); stopSelf();
+                    }});
                     return;
                 }
                 try { Thread.sleep(3000); }
                 catch (InterruptedException e) { break; }
             }
         }
-        private void read(InputStream input) throws IOException {
-            BarcodeFramer framer = new BarcodeFramer(code -> submit(this, code));
-            int idle = prefs.getBoolean("idle", false) ? 250 : 0;
-            ScheduledExecutorService timer = idle > 0 ? Executors.newSingleThreadScheduledExecutor() : null;
-            ScheduledFuture<?> pending = null;
-            Object guard = new Object();
-            final long[] generation = {0};
-            byte[] buf = new byte[1024];
-            try {
-                int n;
-                while (!cancelled && (n = input.read(buf)) != -1) {
-                    if (n == 0) continue;
-                    synchronized (guard) {
-                        long tick = ++generation[0];
-                        if (pending != null) pending.cancel(false);
-                        framer.accept(buf, n);
-                        if (timer != null) pending = timer.schedule(() -> {
-                            synchronized (guard) {
-                                if (!cancelled && generation[0] == tick) framer.finish();
-                            }
-                        }, idle, TimeUnit.MILLISECONDS);
-                    }
+    }
+    private final class Framing implements AutoCloseable {
+        private final Session session;
+        private final BarcodeFramer framer;
+        private final ScheduledExecutorService timer;
+        private ScheduledFuture<?> pending;
+        private long generation;
+        Framing(Session session) {
+            this.session=session;
+            framer=new BarcodeFramer(code -> submit(session,code),prefs.getBoolean("tab_separator",false));
+            timer=prefs.getBoolean("idle",false)?Executors.newSingleThreadScheduledExecutor():null;
+        }
+        synchronized void accept(byte[] bytes,int count) {
+            long tick=++generation;
+            if (pending!=null) pending.cancel(false);
+            framer.accept(bytes,count);
+            if (timer!=null) pending=timer.schedule(() -> {
+                synchronized (Framing.this) {
+                    if (!session.cancelled && generation==tick) framer.finish();
                 }
-            } finally {
-                synchronized (guard) {
-                    generation[0]++;
-                    if (pending != null) pending.cancel(false);
-                    framer.clear();
-                }
-                if (timer != null) timer.shutdownNow();
-            }
+            },250,TimeUnit.MILLISECONDS);
+        }
+        @Override public synchronized void close() {
+            generation++;
+            if (pending!=null) pending.cancel(false);
+            framer.clear();
+            if (timer!=null) timer.shutdownNow();
         }
     }
     private static void close(BluetoothSocket s) {
         if (s != null) try { s.close(); } catch (IOException ignored) {}
     }
     @Override public void onDestroy() {
+        prefs.unregisterOnSharedPreferenceChangeListener(languageListener);
         Session s = active; active = null;
         if (s != null) s.cancel();
-        running = false; status = "Спрян";
+        running = false; status = new Status(R.string.stopped);
         stopForeground(STOP_FOREGROUND_REMOVE);
         super.onDestroy();
     }

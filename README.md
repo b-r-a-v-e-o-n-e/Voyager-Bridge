@@ -1,33 +1,31 @@
-# Voyager Bridge 1.0
+# Voyager Bridge 1.1
 
-Android приложение за Honeywell Voyager 1202g (и други сдвоени Bluetooth Classic SPP скенери). Вградената Android клавиатура (IME) получава баркодове чрез RFCOMM и ги въвежда в активното поле. Няма Internet разрешение, реклами или съхранение на баркодове.
+Android barcode scanner keyboard bridge. Supports Bluetooth Classic RFCOMM/SPP and text-based BLE GATT notifications. Honeywell Voyager 1202g remains the default SPP configuration. No advertising, internet permission or barcode history.
 
-## Компилация в GitHub
+## Build in GitHub
 
-1. Създай ново празно GitHub repository.
-2. Разархивирай ZIP и качи **съдържанието** на папката VoyagerBridge в корена на repository, включително скритата папка .github.
-3. Направи commit/push. Или Actions → Build Android APK → Run workflow.
-4. След успешен build отвори конкретния run → Artifacts → VoyagerBridge-debug.
-5. Разархивирай артефакта и инсталирай app-debug.apk. Разреши инсталация от избрания файлов мениджър, ако Android поиска.
+Copy the contents of the VoyagerBridge directory, including .github, to the repository root. Push to GitHub or choose Actions → Build Android APK → Run workflow. Download the VoyagerBridge-debug artifact and extract app-debug.apk. The known working Ubuntu 24.04 workflow uses the preinstalled Android SDK command-line tools, Android API 35, JDK 17, AGP 8.7.3 and Gradle 8.9. No wrapper is necessary. It runs the framing and UUID unit tests, APK build and lint.
 
-Workflow използва Android SDK 35, JDK 17, AGP 8.7.3 и Gradle 8.9, предоставен от setup-gradle (не е необходим gradle wrapper). Изпълнява тестове за CR, LF, CRLF, разделени пакети, reset и максимална дължина и Android lint. Локално при налични JDK 17, SDK 35, Build Tools 34.0.0, Gradle 8.9: `gradle :app:assembleDebug`.
+The package ID is unchanged (bg.voyager.bridge). A same-key installation preserves the old settings. GitHub-hosted runners may generate a different debug signing key on each build; if Android rejects the upgrade due to signing, uninstall the old APK and install the new one (local settings will be cleared). Use a persistent signing key for reliable upgrades.
 
-Debug APK е за тестове; GitHub runner може да използва различен debug ключ при следваща компилация. Ако обновяването откаже поради различен подпис, деинсталирай стария APK (настройките ще се изтрият) и инсталирай новия. За устойчив ъпдейт е необходим постоянен собствен ключ.
+## Usage (EN)
 
-## Настройка на скенера
+1. Select English or Čeština at the top. System language selects Czech on Czech Android, English elsewhere.
+2. Pair your scanner in Android settings. For Honeywell Voyager 1202g select Non-Base BT Connection, use PIN 0000 if requested, close Serial Bluetooth Terminal and select Bluetooth Classic (SPP / RFCOMM).
+3. Select your scanner and press Connect / save scanner. The last connected configuration (address, mode and UUIDs) is saved. Automatic startup on opening the app or after phone boot is enabled by default; automatic reconnect retries every 3 seconds. Stop disables startup until you press Connect again. Changing transport, UUIDs or framing options requires reconnecting to apply them.
+4. Enable and select Voyager keyboard; focus an editable input field before scanning. Use the test field and Received / Inserted counters to verify. ENTER, TAB or no suffix is configurable.
+5. For BLE, choose Bluetooth LE (GATT notifications). Use a paired device, enter its address manually, or tap Find nearby BLE scanners and select one. The app scans for 10 seconds on request only. Android 8–11 requires location permission (and possibly location services enabled) for BLE scanning; Android 12+ uses Nearby Devices. No location is stored. The app recognizes Nordic UART (6E400001 / TX 6E400003) and FFE0/FFE1 UART services. For other plain-text GATT profiles enter both service and notification characteristic UUIDs. Full 128-bit, 16-bit and 32-bit UUID forms are accepted. BLE devices using rotating addresses should be bonded first if possible. No automatic discovery after each restart is attempted.
+6. For native Bluetooth HID scanners, simply pair in Android Bluetooth settings and use any regular keyboard. The operating system handles HID barcode input directly; do not connect as SPP/BLE UART. Vendor-specific binary SDK protocols, encrypted/proprietary framing and HID GATT reports are not decoded by the bridge.
+7. For SPP devices with nonstandard serial service UUID, supply it in Custom RFCOMM service UUID. Keep insecure fallback disabled unless needed for trusted legacy hardware.
+8. CR/LF delimiters are enabled always. Enable incoming TAB separation when required. For devices with no delimiter use the optional 250 ms quiet-time framing (may split slow scans or combine very fast scans). Text data is decoded as UTF-8/ASCII.
 
-- Вече сдвоен Honeywell Voyager 1202g в режим Non-Base BT Connection (Bluetooth Serial Port). PIN 0000 при нужда.
-- Откачи Serial Bluetooth Terminal (той не трябва да държи SPP връзката). Изключи оригиналната база, ако пречи.
-- Отвори Voyager Bridge, разреши Nearby devices / Устройства наблизо и по желание известията.
-- Избери Voyager и натисни Свържи. При прекъсване по подразбиране се пробва отново след 3 секунди.
-- Активирай Voyager клавиатурата от системните настройки и я избери като текущ метод за въвеждане.
-- Върни се в приложението, докосни тестовото поле и сканирай. Сравни броячите Получени и Въведени.
-- В друго приложение докосни текстово поле и сканирай, докато Voyager клавиатурата е избрана. Може да скриеш клавиатурата, но полето трябва да е активно.
-- Избери суфикс: Без, ENTER (по подразбиране), TAB. ENTER изпълнява подходящо editor action (напр. Search), ако полето го предлага; иначе изпраща Enter.
-- Ако броячът Получени не нараства при сканиране, включи настройката за разделяне след 250 ms тишина. Прекъсни и свържи отново. Този режим е за скенери без CR/LF и може да раздели бавен код или слее два много бързи скана. За надеждно сканиране предпочитай CR/LF суфикс на самия скенер.
-- При отказ от RFCOMM и свободна връзка пробвай опцията за несигурна RFCOMM връзка само ако се налага; тя е изключена по подразбиране.
-- Спри услугата с бутона Спри или от известието.
+The app connects one saved scanner at a time; it does not aggregate multiple devices simultaneously. The last saved scanner and protocol are used on boot, after user unlock. Android may prevent auto-start if the app was force-stopped, the device has aggressive battery restrictions, or Bluetooth permissions were revoked. Open the app and press Connect if needed. No root or accessibility permission is used. Standard editable fields are supported; password fields are intentionally excluded. The keyboard includes basic English/Czech layouts and is not a full replacement for Gboard.
 
-## Ограничения
+## Použití (CZ)
 
-Android 8.0+ (API 26). Няма root или Accessibility. Работи в стандартни редактируеми полета, когато Voyager IME е активна и има InputConnection; приложения със собствен нестандартен вход може да не приемат Enter/Tab. Полетата за пароли са изключени умишлено. Баркод без активно поле не се поставя на опашка за следващо поле. Броячите са само за текущия процес, без история. Текстът се интерпретира като UTF-8 (ASCII е съвместим). Малката QWERTY клавиатура е за базово ръчно въвеждане, не е пълен заместител на Gboard. Android/OEM може да прекъсне услугата при ограничение на батерията или принудително спиране; приложението не стартира само при рестарт на устройството. Настройките за framing се четат при нова връзка.
+- V horní části vyberte Čeština. Spárujte čtečku v nastavení Bluetooth.
+- Pro Honeywell 1202g použijte režim Non-Base BT Connection a Bluetooth Classic (SPP / RFCOMM). Vyberte čtečku a stiskněte Připojit / uložit čtečku.
+- Aplikace si uloží poslední čtečku a režim, automaticky se spustí po otevření aplikace nebo po zapnutí telefonu a obnoví spojení. Zastavit vypne automatické připojování až do dalšího ručního připojení.
+- Povolte klávesnici Voyager a vyberte ji jako aktivní. Klepněte do textového pole a naskenujte kód. Po kódu lze přidat ENTER, TAB nebo nic.
+- V režimu Bluetooth LE vyhledejte zařízení, vyberte spárované zařízení nebo zadejte MAC. Podporovány jsou textové profily Nordic UART a FFE0/FFE1 nebo vlastní UUID služby a charakteristiky. Čtečky HID se připojují přímo v nastavení Androidu.
+- Aplikace neukládá čárové kódy a nemá přístup k internetu. Připojuje pouze jednu uloženou čtečku současně. U zařízení s omezením běhu na pozadí může být nutné otevřít aplikaci ručně.
