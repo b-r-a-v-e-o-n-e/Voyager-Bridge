@@ -24,6 +24,7 @@ public final class ScannerService extends Service {
         Status s = status;
         return LocaleSupport.text(context,s.id,s.args);
     }
+    static boolean isConnected() { return status.id == R.string.connected; }
     static volatile boolean running = false;
     static final AtomicInteger received = new AtomicInteger(), inserted = new AtomicInteger();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -101,12 +102,7 @@ public final class ScannerService extends Service {
             if (active != session || session.cancelled) return;
             received.incrementAndGet();
             String suffix = prefs.getString("suffix", "ENTER");
-            try {
-                if (ScannerInput.deliver(this,prefs.getString("input_mode","AUTO"),barcode,suffix))
-                    inserted.incrementAndGet();
-            } catch (RuntimeException ignored) {
-                // A failed input must not terminate the shared Bluetooth transport.
-            }
+            if (ScannerKeyboard.deliver(barcode, suffix)) inserted.incrementAndGet();
         });
     }
 

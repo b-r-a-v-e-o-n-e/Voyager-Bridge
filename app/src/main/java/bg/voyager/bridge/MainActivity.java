@@ -22,7 +22,7 @@ public final class MainActivity extends Activity {
     private Spinner devices, modes;
     private EditText manual, sppUuid, bleService, bleChar;
     private LinearLayout sppOptions, bleOptions;
-    private TextView status, keyboardStatus, accessibilityStatus, routeStatus;
+    private TextView status, keyboardStatus;
     private final ArrayList<BluetoothDevice> paired = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private static final int REQUEST_PERMISSIONS = 42, REQUEST_SCAN = 43;
@@ -120,27 +120,6 @@ public final class MainActivity extends Activity {
         toggle(getString(R.string.insecure), "insecure", false);
 
         section(getString(R.string.input_section));
-        label(getString(R.string.input_method),14,true);
-        Spinner inputModes = new Spinner(this);
-        String[] inputModeKeys={"AUTO","ACCESSIBILITY","IME"};
-        ArrayAdapter<String> inputModeAdapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item,new String[]{getString(R.string.mode_auto),
-                getString(R.string.mode_accessibility),getString(R.string.mode_ime)});
-        inputModeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        inputModes.setAdapter(inputModeAdapter);
-        layout.addView(inputModes,new LinearLayout.LayoutParams(-1,dp(52)));
-        inputModes.setSelection(Math.max(0,Arrays.asList(inputModeKeys).indexOf(prefs.getString("input_mode","AUTO"))));
-        routeStatus=label("",15,true);
-        accessibilityStatus=label("",14,false);
-        inputModes.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent,View view,int pos,long id) {
-                prefs.edit().putString("input_mode",inputModeKeys[pos]).apply();
-                if (keyboardStatus != null) refreshStatus();
-            }
-            @Override public void onNothingSelected(AdapterView<?> parent) {}
-        });
-        label(getString(R.string.accessibility_help),13,false);
-        button(getString(R.string.accessibility_enable),this::openAccessibilitySettings);
         RadioGroup suffix = new RadioGroup(this);
         suffix.setOrientation(RadioGroup.HORIZONTAL);
         String[] suffixes = {"NONE","ENTER","TAB"};
@@ -161,6 +140,12 @@ public final class MainActivity extends Activity {
         button(getString(R.string.keyboard_select), () ->
                 getSystemService(InputMethodManager.class).showInputMethodPicker());
 
+        section(getString(R.string.keyboard_appearance));
+        button(getString(R.string.keyboard_theme),this::chooseKeyboardTheme);
+        toggle(getString(R.string.keyboard_number_row),"keyboard_number_row",true);
+        toggle(getString(R.string.keyboard_haptics),"keyboard_haptics",true);
+        label(getString(R.string.keyboard_layout_help),13,false);
+
         section(getString(R.string.test_section));
         label(getString(R.string.test_help),14,false);
         EditText test = new EditText(this);
@@ -171,7 +156,6 @@ public final class MainActivity extends Activity {
         test.setGravity(Gravity.TOP | Gravity.START);
         layout.addView(test,new LinearLayout.LayoutParams(-1,dp(112)));
         button(getString(R.string.clear), () -> test.setText(""));
-        label(getString(R.string.input_limitations),13,false);
         label(getString(R.string.privacy),13,false);
         layout.setFocusableInTouchMode(true);
         layout.requestFocus();
@@ -319,6 +303,16 @@ public final class MainActivity extends Activity {
             .setItems(names,(dialog,pos)->manual.setText(addresses[pos]))
             .setNegativeButton(android.R.string.cancel,null).show();
     }
+    private void chooseKeyboardTheme() {
+        String[] keys={"system","light","dark"};
+        String[] names={getString(R.string.theme_system),getString(R.string.theme_light),getString(R.string.theme_dark)};
+        int selected=Arrays.asList(keys).indexOf(prefs.getString("keyboard_theme","system"));
+        new android.app.AlertDialog.Builder(this).setTitle(R.string.keyboard_theme)
+                .setSingleChoiceItems(names,Math.max(0,selected),(dialog,i)->{
+                    prefs.edit().putString("keyboard_theme",keys[i]).apply();
+                    dialog.dismiss();
+                }).setNegativeButton(android.R.string.cancel,null).show();
+    }
     private void chooseLanguage() {
         String[] keys = {"system","en","cs"};
         String[] names = {getString(R.string.language_system),"English","Čeština"};
@@ -382,25 +376,12 @@ public final class MainActivity extends Activity {
             Toast.makeText(this,getString(R.string.service_error,e.getClass().getSimpleName()),Toast.LENGTH_LONG).show();
         }
     }
-    private void openAccessibilitySettings() {
-        int description=Build.VERSION.SDK_INT>=33 ? R.string.accessibility_description_modern :
-                R.string.accessibility_description_legacy;
-        new android.app.AlertDialog.Builder(this).setTitle(R.string.accessibility_title)
-                .setMessage(description).setPositiveButton(R.string.accessibility_continue,
-                        (dialog,which)->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
-                .setNegativeButton(android.R.string.cancel,null).show();
-    }
     private void refreshStatus() {
         status.setText(ScannerService.statusText(this)+"\n"+getString(R.string.stats,
                 ScannerService.received.get(),ScannerService.inserted.get()));
-        boolean voyager=ScannerInput.voyagerSelected(this);
-        boolean accessibility=ScannerAccessibility.connected();
-        keyboardStatus.setText(voyager?R.string.ime_active:R.string.ime_inactive);
-        accessibilityStatus.setText(accessibility?R.string.accessibility_active:R.string.accessibility_inactive);
-        String mode=prefs.getString("input_mode","AUTO");
-        boolean useIme="IME".equals(mode) || (!"ACCESSIBILITY".equals(mode) && voyager);
-        routeStatus.setText(useIme ? (voyager?R.string.route_ime:R.string.route_unavailable)
-                : (accessibility?R.string.route_accessibility:R.string.route_unavailable));
+        String current = Settings.Secure.getString(getContentResolver(),Settings.Secure.DEFAULT_INPUT_METHOD);
+        keyboardStatus.setText(current != null && current.startsWith(getPackageName()+"/")
+                ? getString(R.string.ime_active) : getString(R.string.ime_inactive));
     }
     @Override protected void onResume() {
         super.onResume(); loadDevices(); maybeAutoConnect(); handler.removeCallbacks(ticker); handler.post(ticker);

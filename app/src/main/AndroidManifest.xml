@@ -24,20 +24,6 @@
         </receiver>
         <service android:name=".ScannerService" android:exported="false"
             android:foregroundServiceType="connectedDevice"/>
-        <service android:name=".LegacyScannerAccessibility"
-            android:enabled="@bool/legacy_accessibility_enabled"
-            android:exported="true" android:label="@string/accessibility_name"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
-            <meta-data android:name="android.accessibilityservice" android:resource="@xml/scanner_accessibility"/>
-        </service>
-        <service android:name=".ModernScannerAccessibility"
-            android:enabled="@bool/modern_accessibility_enabled"
-            android:exported="true" android:label="@string/accessibility_name"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
-            <meta-data android:name="android.accessibilityservice" android:resource="@xml/scanner_accessibility"/>
-        </service>
         <service android:name=".ScannerKeyboard" android:exported="true"
             android:label="@string/ime_name" android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter><action android:name="android.view.InputMethod"/></intent-filter>
