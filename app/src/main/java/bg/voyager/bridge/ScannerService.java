@@ -101,7 +101,12 @@ public final class ScannerService extends Service {
             if (active != session || session.cancelled) return;
             received.incrementAndGet();
             String suffix = prefs.getString("suffix", "ENTER");
-            if (ScannerKeyboard.deliver(barcode, suffix)) inserted.incrementAndGet();
+            try {
+                if (ScannerInput.deliver(this,prefs.getString("input_mode","AUTO"),barcode,suffix))
+                    inserted.incrementAndGet();
+            } catch (RuntimeException ignored) {
+                // A failed input must not terminate the shared Bluetooth transport.
+            }
         });
     }
 

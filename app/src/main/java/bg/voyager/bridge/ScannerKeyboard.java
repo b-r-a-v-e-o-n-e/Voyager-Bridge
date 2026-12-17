@@ -31,19 +31,15 @@ public final class ScannerKeyboard extends InputMethodService {
         InputConnection ic = k.getCurrentInputConnection();
         EditorInfo info = k.getCurrentInputEditorInfo();
         if (ic == null || info == null) return false;
-        int kind = info.inputType & InputType.TYPE_MASK_CLASS;
-        int variation = info.inputType & InputType.TYPE_MASK_VARIATION;
-        if ((kind == InputType.TYPE_CLASS_TEXT && (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
-                variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
-                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) ||
-                (kind == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD))
-            return false;
+        if (ScannerInput.password(info.inputType)) return false;
         try {
             if (!ic.commitText(barcode, 1)) return false;
+        } catch (RuntimeException e) { return false; }
+        try {
             if ("ENTER".equals(suffix)) k.enter(ic);
             else if ("TAB".equals(suffix)) k.key(ic, KeyEvent.KEYCODE_TAB);
-            return true;
-        } catch (RuntimeException e) { return false; }
+        } catch (RuntimeException ignored) {}
+        return true;
     }
     private void key(InputConnection ic, int key) {
         if (ic == null) return;

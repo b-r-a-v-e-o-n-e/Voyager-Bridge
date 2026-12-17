@@ -31,7 +31,7 @@
   <string name="keyboard_enable">Povolit klávesnici Voyager</string>
   <string name="keyboard_select">Vybrat aktivní klávesnici</string>
   <string name="test_section">Test čtečky</string>
-  <string name="test_help">Vyberte Voyager jako aktivní klávesnici, klepněte do pole a naskenujte kód.</string>
+  <string name="test_help">Povolte přístupnost nebo vyberte klávesnici Voyager, klepněte do pole a naskenujte kód.</string>
   <string name="test_hint">Zde naskenujte čárový kód</string>
   <string name="clear">Vymazat testovací pole</string>
   <string name="privacy">Čárové kódy se neukládají. Před připojením odpojte ostatní sériové terminály.</string>
@@ -40,7 +40,7 @@
   <string name="invalid_mac">Neplatná MAC adresa Bluetooth.</string>
   <string name="invalid_uuid">Zadejte platná UUID; pro BLE zadejte obě vlastní UUID nebo žádné.</string>
   <string name="service_error">Službu nelze spustit: %1$s</string>
-  <string name="stats">Přijato: %1$d  ·  Vloženo: %2$d</string>
+  <string name="stats">Přijato: %1$d  ·  Odesláno: %2$d</string>
   <string name="ime_active">Klávesnice Voyager je aktivní</string>
   <string name="ime_inactive">Klávesnice Voyager není aktivní</string>
   <string name="connecting">Připojování…</string>
@@ -64,4 +64,21 @@
   <string name="ble_scan_permission">Povolte vyhledávání zařízení v okolí (a polohu v Androidu 8–11).</string>
   <string name="ble_scan_error">Vyhledávání BLE se nezdařilo: %1$d</string>
   <string name="ble_scan_help">Některá zařízení BLE mění adresy. Pokud je to možné, spárujte je pro spolehlivé automatické připojení.</string>
+  <string name="accessibility_name">Voyager Bridge – vstup čárových kódů</string>
+  <string name="accessibility_description_modern">Vkládá naskenované kódy do aktivního textového pole bez změny vaší klávesnice. Zpracovává pouze vstup ze čtečky; nečte obsah obrazovky ani zadaný text.</string>
+  <string name="accessibility_description_legacy">Vkládá naskenované kódy do aktivního textového pole bez změny klávesnice. Tato verze Androidu vyžaduje přístup k aktivnímu poli, aby zachovala stávající text. Bez historie a přístupu k síti.</string>
+  <string name="input_method">Způsob zadávání čárových kódů</string>
+  <string name="mode_auto">Automaticky (doporučeno)</string>
+  <string name="mode_accessibility">Zachovat Gboard / jinou klávesnici (Přístupnost)</string>
+  <string name="mode_ime">Pouze klávesnice Voyager</string>
+  <string name="accessibility_enable">Otevřít nastavení přístupnosti</string>
+  <string name="accessibility_title">Povolit vstup čárových kódů</string>
+  <string name="accessibility_continue">Otevřít nastavení</string>
+  <string name="accessibility_active">Vstup přes přístupnost je povolen</string>
+  <string name="accessibility_inactive">Vstup přes přístupnost není povolen</string>
+  <string name="accessibility_help">Povolte Voyager Bridge v nastavení přístupnosti a ponechte Gboard nebo jinou klávesnici. Vkládají se pouze naskenované kódy. Pole pro hesla a zamykací obrazovka jsou vyloučeny.</string>
+  <string name="route_accessibility">Aktuální režim: přístupnost</string>
+  <string name="route_ime">Aktuální režim: klávesnice Voyager</string>
+  <string name="route_unavailable">Vstup není dostupný: povolte vybraný způsob zadávání.</string>
+  <string name="input_limitations">Některé aplikace omezují vkládání textu nebo ignorují ENTER/TAB. Odesláno znamená, že vstup byl předán, nikoli nutně přijat cílovou aplikací.</string>
 </resources>

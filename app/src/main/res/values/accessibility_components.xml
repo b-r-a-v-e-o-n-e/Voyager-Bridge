@@ -1,0 +1,4 @@
+<resources>
+    <bool name="legacy_accessibility_enabled">true</bool>
+    <bool name="modern_accessibility_enabled">false</bool>
+</resources>
